@@ -1346,7 +1346,7 @@
         </select>
       </div>
       <div class="secret-field">
-        <label class="secret-label">Rate</label>
+        <label class="secret-label" id="secretRateLabel">Rate</label>
         <input type="text" id="secretRate" inputmode="decimal" placeholder="0" autocomplete="off">
       </div>
       <div class="secret-field">
@@ -2196,9 +2196,15 @@
     secretCurrencySelect.style.pointerEvents = 'none';
   });
 
+  function perOne(currency, rate) {
+    if (currency !== 'JPY' || !(rate >= 20000)) return rate;
+    return rate / (rate < 6e5 ? 100 : rate < 6e6 ? 1000 : 10000);
+  }
+
   function recalcToman() {
+    document.getElementById('secretRateLabel').textContent = secretCurrencySelect.value === 'JPY' ? 'Rate for 100 yen' : 'Rate';
     const amt = cleanNum(secretAmount.value);
-    const rate = cleanNum(secretRate.value);
+    const rate = perOne(secretCurrencySelect.value, cleanNum(secretRate.value));
     if (!amt || !rate) {
       secretToman.textContent = '0';
       return;
@@ -2207,6 +2213,7 @@
   }
   secretAmount.addEventListener('input', recalcToman);
   secretRate.addEventListener('input', recalcToman);
+  secretCurrencySelect.addEventListener('change', recalcToman);
 
   const openEntry = {};
   function entryId(side, content) {
@@ -2246,13 +2253,14 @@
       if (data.ok) {
         delete openEntry.sell;
         setStatus(secretStatus, '✓ Row ' + data.row + ': ' + say3(amount) + ' ' + currency + ' × ' + say3(rate)
-          + ' = ' + fmtAmount(amount * rate), 'ok');
+          + ' = ' + fmtAmount(amount * perOne(currency, rate)), 'ok');
         secretName.value = '';
         secretAmount.value = '';
         secretRate.value = '';
         secretToman.textContent = '0';
         secretCurrencySelect.value = '';
         secretCurrencyBtn.textContent = 'Choose currency';
+        recalcToman();
       } else {
         setStatus(secretStatus, data.message || 'Something went wrong', 'err');
       }
