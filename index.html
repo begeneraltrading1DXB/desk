@@ -21,6 +21,10 @@
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="apple-touch-icon" sizes="180x180" href="icon.png">
 <link rel="icon" type="image/png" href="icon.png">
+<!-- iPhones allow alerts only for a home-screen app with a manifest. It has NO
+     start_url on purpose: without one the icon keeps the exact link it was
+     added from, ?k=... included. Adding start_url would drop the key. -->
+<link rel="manifest" href="manifest.json">
 <style>
   :root {
     --bg: #0b0d10;
@@ -1122,6 +1126,85 @@
   }
   .setup-note b { color: var(--accent); }
 
+  /* ---- second tap, undo, WhatsApp, refreshing ---- */
+  .pulse-dot { flex: none; }
+  .btn-send.armed { background: var(--bad); color: #fff; box-shadow: none; }
+  .btn-undo {
+    display: none;
+    margin-top: 12px;
+    background: none;
+    border: 1px solid var(--line);
+    color: var(--text);
+    font-size: 13px;
+    padding: 9px 14px;
+    border-radius: 9px;
+  }
+  .btn-undo.show { display: inline-block; }
+  .btn-undo b { font-family: var(--mono); font-weight: 600; }
+  .list-btns { margin-left: auto; display: none; gap: 8px; }
+  .list-btns.show { display: flex; }
+  .btn-copy:disabled { opacity: .5; }
+  #priceListBox { transition: opacity .2s ease; }
+  #priceListBox.stale { opacity: .4; }
+  .ap-row.jump .ap-code, .ap-row.jump .ap-now, .ap-row.jump .ap-delta { color: var(--bad); }
+  .ap-jump {
+    display: none;
+    margin-top: 12px;
+    border: 1px solid var(--bad);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--bad);
+  }
+  .menu-state {
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+  .menu-state.on { color: var(--good); }
+  .alerts-text { font-size: 13.5px; line-height: 1.55; color: var(--text); margin: 0 0 14px; }
+  .alerts-text span { color: var(--text-dim); }
+  .btn-quiet {
+    width: 100%;
+    margin-top: 10px;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    color: var(--text);
+    font-size: 14px;
+    padding: 13px;
+  }
+
+  /* ---- not linked yet ---- */
+  .lock-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    background: var(--bg);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .lock-screen.show { display: flex; }
+  .lock-box { width: min(340px, 100%); text-align: center; }
+  .lock-box h1 { font-size: 19px; margin: 0 0 8px; font-weight: 700; }
+  .lock-box p { font-size: 14px; line-height: 1.5; color: var(--text-dim); margin: 0 0 18px; }
+  .lock-box input {
+    width: 100%;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    color: var(--text);
+    font-size: 16px;
+    padding: 14px;
+    text-align: center;
+    margin-bottom: 10px;
+  }
+  .lock-box input:focus { outline: none; border-color: var(--accent-dim); }
+  .lock-box .btn-send { width: 100%; }
+  .lock-err { min-height: 20px; margin-top: 12px; font-size: 13px; color: var(--bad); }
+
 </style>
 </head>
 <body>
@@ -1167,6 +1250,11 @@
             <span class="dot-badge" id="pcBadge"></span>
             <svg viewBox="0 0 24 24"><path d="M4 5h16v10H4zM9 19h6M12 15v4"/></svg>
             <span class="menu-label">Office PC</span>
+          </button>
+          <button class="icon-btn menu-item" id="alertsToggle" role="menuitem">
+            <svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9M10 20h4"/></svg>
+            <span class="menu-label">Phone alerts</span>
+            <span class="menu-state" id="alertsState"></span>
           </button>
         </div>
       </div>
@@ -1332,7 +1420,7 @@
           <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px;">
             <span class="pulse-dot"></span>
             <div>
-              <div style="font-size:14px; font-weight:600;">Nothing waiting</div>
+              <div style="font-size:14px; font-weight:600;" id="apIdleTitle">Nothing waiting</div>
               <div style="font-family:var(--mono); font-size:11px; color:var(--text-dim); margin-top:2px;"
                    id="apIdleSub">Start a run when your base rates are set</div>
             </div>
@@ -1340,15 +1428,14 @@
           <button class="btn-send" id="apRunNow" style="width:100%;">Run now</button>
         </div>
 
-        <!-- working: the Mac is entering rates -->
+        <!-- working: the office PC is busy with it -->
         <div id="apWorking" style="display:none;">
           <div style="display:flex; align-items:center; gap:10px;">
             <span class="spinner"></span>
             <div>
-              <div style="font-size:14px; font-weight:600;">Entering rates in INTAC…</div>
-              <div style="font-family:var(--mono); font-size:11px; color:var(--text-dim); margin-top:2px;">
-                takes about a minute · you'll get a Telegram when it's ready
-              </div>
+              <div style="font-size:14px; font-weight:600;" id="apWorkTitle">Entering rates in INTAC…</div>
+              <div style="font-family:var(--mono); font-size:11px; color:var(--text-dim); margin-top:2px;"
+                   id="apWorkSub"></div>
             </div>
           </div>
         </div>
@@ -1382,6 +1469,7 @@
           </div>
         </details>
 
+        <div class="ap-jump" id="apJump"></div>
         <div class="ap-actions" id="apActions">
           <button class="btn-reject" id="apReject">Reject</button>
           <button class="btn-send" id="apConfirm">Confirm &amp; save</button>
@@ -1406,13 +1494,39 @@
     <div class="status-line" id="ratesStatus"></div>
   </div>
 
+  <div class="secret-overlay" id="alertsOverlay"></div>
+  <div class="secret-modal" id="alertsModal">
+    <div class="secret-head">
+      <span class="title">Phone alerts</span>
+      <button class="sidebar-close" id="alertsClose" aria-label="Close">✕</button>
+    </div>
+    <p class="alerts-text">This phone buzzes when:<br>
+      · rates are ready for your OK<br>
+      · rates are saved in INTAC<br>
+      · a run fails, or none ran by 3:30<br>
+      <span>No names or numbers are shown on the locked screen.</span></p>
+    <button class="btn-send" id="alertsMain" type="button" style="width:100%">Turn on</button>
+    <button class="btn-quiet" id="alertsOff" type="button" style="display:none">Turn off</button>
+    <div class="status-line" id="alertsStatus"></div>
+  </div>
+
+  <div class="lock-screen" id="lockScreen">
+    <form class="lock-box" id="lockForm">
+      <h1>This phone is not linked</h1>
+      <p>Open the app from the link you were sent, or type the code.</p>
+      <input type="password" id="lockInput" placeholder="Code" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="btn-send" id="lockBtn" type="submit">Unlock</button>
+      <div class="lock-err" id="lockErr"></div>
+    </form>
+  </div>
+
   <main>
 
     <div class="markets-strip" id="marketsStrip">
-      <div class="market-tile"><div class="sym">Gold</div><div class="val">—</div><div class="chg">—</div></div>
-      <div class="market-tile"><div class="sym">Silver</div><div class="val">—</div><div class="chg">—</div></div>
-      <div class="market-tile"><div class="sym">EUR/USD</div><div class="val">—</div><div class="chg">—</div></div>
-      <div class="market-tile"><div class="sym">BTC</div><div class="val">—</div><div class="chg">—</div></div>
+      <div class="market-tile"><div class="sym">Gold</div><div class="val">—</div></div>
+      <div class="market-tile"><div class="sym">Silver</div><div class="val">—</div></div>
+      <div class="market-tile"><div class="sym">EUR/USD</div><div class="val">—</div></div>
+      <div class="market-tile"><div class="sym">BTC</div><div class="val">—</div></div>
     </div>
 
     <div>
@@ -1439,13 +1553,17 @@
         </div>
         <div class="rate-warn" id="rateWarn"></div>
         <div class="status-line" id="rateStatus"></div>
+        <button class="btn-undo" id="undoBtn" type="button"></button>
       </div>
     </div>
 
     <div>
       <div class="section-label">
         <span>Live price list</span>
-        <button class="btn-copy" id="copyListBtn" style="display:none; margin-left:auto;">Copy</button>
+        <span class="list-btns" id="listBtns">
+          <button class="btn-copy" id="copyListBtn" type="button">Copy</button>
+          <button class="btn-copy" id="waListBtn" type="button">WhatsApp</button>
+        </span>
       </div>
       <div class="card">
         <div id="priceListBox">
@@ -1463,15 +1581,12 @@
   const ENDPOINT = "https://script.google.com/macros/s/AKfycbxqxHdQIv9p_UWRenGkid_aK2XvK7MsEX8Zll2ztbDm_TgJic541XmlpNgVCRHEsN46Kw/exec";
   const ACCOUNTS_ENDPOINT = "https://script.google.com/macros/s/AKfycbyHnVXN6xHC7w6r9f57BedFc6P0QYcnba87Lmn7yt_kYSsC6OJpYDTQM_85_m1xsexOAg/exec";
 
-  /* Anything that returns customer names sits behind a key: the buy and sell
-     sheets, and the account balances list. The key is NEVER in this file — it
-     is typed once per phone, or arrives as ?k=… in a link so a phone can be
-     set up in a single tap. Every other action stays open, so the 3pm Mac run
-     and the existing phones carry on untouched. */
+  /* EVERY call needs the key since 2026-12-23. The key is NEVER in this file:
+     this page is public. It is typed once per phone, or arrives as ?k=… in a
+     link so a phone can be set up in a single tap. */
   const KEY_STORE = 'desk-sheets-key';
   const getKey   = () => { try { return localStorage.getItem(KEY_STORE) || ''; } catch (e) { return ''; } };
   const setKey   = v  => { try { localStorage.setItem(KEY_STORE, v); } catch (e) {} };
-  const clearKey = () => { try { localStorage.removeItem(KEY_STORE); } catch (e) {} };
   const withKey  = url => url + (url.indexOf('?') === -1 ? '?' : '&') + 'key=' + encodeURIComponent(getKey());
 
   /* A link like .../desk/?k=XXXX unlocks the phone in one tap. The parameter is
@@ -1487,6 +1602,58 @@
       if (k) setKey(k);
     } catch (e) {}
   })();
+
+  /* ── One door for every call to the sheets ──────────────────────────────
+     Adds the key, reads the answer, and shows the lock screen if the key is
+     missing or refused. Google answers about one call in three with a web page
+     instead of data, so READS are tried again. Writes never are: a second try
+     could add the same sale twice. */
+  const lockScreen = document.getElementById('lockScreen');
+  function showLock(problem) {
+    lockScreen.classList.add('show');
+    if (problem) document.getElementById('lockErr').textContent = problem;
+  }
+  async function api(url, opts) {
+    if (!getKey()) { showLock(); return { ok: false, unauthorised: true, message: 'Not linked' }; }
+    const tries = opts && opts.write ? 1 : 3;
+    for (let i = 1; ; i++) {
+      try {
+        const res = await fetch(withKey(url));
+        const j = await res.json();
+        if (j && j.unauthorised) showLock('That code is not accepted any more.');
+        return j;
+      } catch (err) {
+        if (i >= tries) throw err;
+        await new Promise(r => setTimeout(r, 600 * i));
+      }
+    }
+  }
+  document.getElementById('lockForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = document.getElementById('lockInput');
+    const err = document.getElementById('lockErr');
+    const btn = document.getElementById('lockBtn');
+    const v = input.value.trim();
+    if (!v) return;
+    btn.disabled = true;
+    err.textContent = '';
+    try {
+      const res = await fetch(ENDPOINT + '?action=pcStatus&key=' + encodeURIComponent(v));
+      const j = await res.json();
+      if (j && j.unauthorised) { err.textContent = 'That code is not right.'; return; }
+      setKey(v);
+      // Into the address too, so a home-screen icon made now keeps the code.
+      const u = new URL(window.location.href);
+      u.searchParams.set('k', v);
+      u.hash = '';
+      window.location.replace(u.toString());
+    } catch (e2) {
+      err.textContent = 'No connection. Try again.';
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  if (!getKey()) showLock();
 
   // Theme — defaults to dark, remembers choice
   const sunIcon = '<path d="M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z"/><path d="M12 1v3M12 20v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M1 12h3M20 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>';
@@ -1533,7 +1700,7 @@
   let marketData = { gold: null, silver: null, eur: null, btc: null };
 
   function fmtChg(chp) {
-    if (chp === null || chp === undefined || isNaN(chp)) return { text: '—', cls: '' };
+    if (chp === null || chp === undefined || isNaN(chp)) return null;
     const up = chp >= 0;
     return { text: `${up ? '▲' : '▼'} ${Math.abs(chp).toFixed(2)}%`, cls: up ? 'up' : 'down' };
   }
@@ -1545,11 +1712,14 @@
       { sym: 'EUR/USD', val: marketData.eur ? marketData.eur.toFixed(4) : '—', chg: null },
       { sym: 'BTC', val: marketData.btc ? `$${Math.round(marketData.btc).toLocaleString('en-US')}` : '—', chg: null }
     ];
+    // The metals feed stopped sending the day's change, which left a dash under
+    // gold and silver for good. The line shows only when there is something in it.
+    const anyChg = tiles.some(t => t.chg);
     marketsStrip.innerHTML = tiles.map(t => `
       <div class="market-tile">
         <div class="sym">${t.sym}</div>
         <div class="val">${t.val}</div>
-        <div class="chg ${t.chg ? t.chg.cls : ''}">${t.chg ? t.chg.text : '&nbsp;'}</div>
+        ${anyChg ? `<div class="chg ${t.chg ? t.chg.cls : ''}">${t.chg ? t.chg.text : '&nbsp;'}</div>` : ''}
       </div>
     `).join('');
   }
@@ -1560,12 +1730,13 @@
       const [goldRes, silverRes, eurRes, btcRes] = await Promise.allSettled([
         fetch('https://api.gold-api.com/price/XAU').then(r => r.json()),
         fetch('https://api.gold-api.com/price/XAG').then(r => r.json()),
-        fetch('https://open.er-api.com/v6/latest/EUR').then(r => r.json()),
+        // was open.er-api.com, which changes once a day
+        fetch('https://api.coinbase.com/v2/prices/EUR-USD/spot').then(r => r.json()),
         fetch('https://api.coinbase.com/v2/prices/BTC-USD/spot').then(r => r.json())
       ]);
-      if (goldRes.status === 'fulfilled') marketData.gold = goldRes.value;
-      if (silverRes.status === 'fulfilled') marketData.silver = silverRes.value;
-      if (eurRes.status === 'fulfilled' && eurRes.value.rates) marketData.eur = eurRes.value.rates.USD;
+      if (goldRes.status === 'fulfilled' && goldRes.value.price) marketData.gold = goldRes.value;
+      if (silverRes.status === 'fulfilled' && silverRes.value.price) marketData.silver = silverRes.value;
+      if (eurRes.status === 'fulfilled' && eurRes.value.data) marketData.eur = parseFloat(eurRes.value.data.amount);
       if (btcRes.status === 'fulfilled' && btcRes.value.data) marketData.btc = parseFloat(btcRes.value.data.amount);
       renderMarkets();
     } catch (err) {
@@ -1589,11 +1760,13 @@
   setInterval(fetchBtcOnly, 1000 * 8);
 
   function setStatus(el, text, kind) {
+    clearTimeout(el._t);
     el.textContent = text;
     el.className = 'status-line show ' + kind;
   }
   function clearStatusLater(el, delay) {
-    setTimeout(() => { el.classList.remove('show'); }, delay);
+    clearTimeout(el._t);              // an older timer must not hide a newer message
+    el._t = setTimeout(() => { el.classList.remove('show'); }, delay);
   }
 
   // Rate submit
@@ -1602,34 +1775,64 @@
   const rateStatus = document.getElementById('rateStatus');
 
   let lastListText = '';
+  let listAt = 0;                       // when the list on screen was read
+  let listSeq = 0;
+  const LIST_FRESH_MS = 2 * 60 * 1000;
   const copyListBtn = document.getElementById('copyListBtn');
+  const waListBtn = document.getElementById('waListBtn');
+  const listBtns = document.getElementById('listBtns');
 
-  async function fetchAndShowPriceList() {
+  // quiet: keep the old list on screen, dimmed, while the new one loads. The
+  // buttons are off meanwhile, so an old list cannot be sent by accident.
+  async function fetchAndShowPriceList(quiet) {
     const box = document.getElementById('priceListBox');
-    box.innerHTML = '<div class="empty-note">Loading…</div>';
-    copyListBtn.style.display = 'none';
+    const mine = ++listSeq;
+    const keep = quiet === true && lastListText;
+    if (keep) box.classList.add('stale');
+    else { box.innerHTML = '<div class="empty-note">Loading…</div>'; listBtns.classList.remove('show'); }
+    copyListBtn.disabled = waListBtn.disabled = true;
     try {
-      const res = await fetch(`${ENDPOINT}?action=getList`);
-      const data = await res.json();
-      if (data.ok && data.lines) {
-        if (data.rate) { currentRate = Number(data.rate); checkRateJump(); }
-        lastListText = data.lines.join('\n');
-        box.innerHTML = '<div class="price-list">' + data.lines.map(line =>
-          line === '' ? '<div class="blank-line"></div>' : escapeHtml(line)
-        ).join('\n') + '</div>';
-        copyListBtn.style.display = 'inline-block';
-        copyListBtn.textContent = 'Copy';
-        copyListBtn.classList.remove('copied');
-      } else {
-        box.innerHTML = '<div class="empty-note">Could not load the list</div>';
-      }
+      const data = await api(`${ENDPOINT}?action=getList`);
+      if (mine !== listSeq) return false;          // a newer load has taken over
+      if (!data.ok || !data.lines) throw new Error('no list');
+      if (data.rate) { currentRate = Number(data.rate); checkRateJump(); }
+      lastListText = data.lines.join('\n');
+      listAt = Date.now();
+      box.innerHTML = '<div class="price-list">' + data.lines.map(line =>
+        line === '' ? '<div class="blank-line"></div>' : escapeHtml(line)
+      ).join('\n') + '</div>';
+      listBtns.classList.add('show');
+      return true;
     } catch (err) {
-      box.innerHTML = '<div class="empty-note">Could not reach the sheet</div>';
+      if (mine === listSeq && !keep) box.innerHTML = '<div class="empty-note">Could not reach the sheet</div>';
+      return false;
+    } finally {
+      if (mine === listSeq) {
+        box.classList.remove('stale');
+        copyListBtn.disabled = waListBtn.disabled = false;
+      }
     }
   }
 
+  function flashBtn(btn, text, done) {
+    const label = btn === waListBtn ? 'WhatsApp' : 'Copy';
+    btn.textContent = text;
+    btn.classList.toggle('copied', !!done);
+    clearTimeout(btn._t);
+    btn._t = setTimeout(() => { btn.textContent = label; btn.classList.remove('copied'); }, 2500);
+  }
+
+  // True when the list is recent enough to send. Otherwise reads it again and
+  // asks for another tap: an iPhone allows copying only straight after a tap.
+  function listReady(btn) {
+    if (lastListText && Date.now() - listAt < LIST_FRESH_MS) return true;
+    btn.textContent = 'Updating…';
+    fetchAndShowPriceList(true).then(ok => flashBtn(btn, ok ? 'Tap again' : 'No connection', ok));
+    return false;
+  }
+
   copyListBtn.addEventListener('click', async () => {
-    if (!lastListText) return;
+    if (!listReady(copyListBtn)) return;
     try {
       await navigator.clipboard.writeText(lastListText);
     } catch (err) {
@@ -1643,12 +1846,13 @@
       document.execCommand('copy');
       document.body.removeChild(tmp);
     }
-    copyListBtn.textContent = 'Copied ✓';
-    copyListBtn.classList.add('copied');
-    setTimeout(() => {
-      copyListBtn.textContent = 'Copy';
-      copyListBtn.classList.remove('copied');
-    }, 2000);
+    flashBtn(copyListBtn, 'Copied ✓', true);
+  });
+
+  // Opens WhatsApp with the list already typed. He picks the chat and sends.
+  waListBtn.addEventListener('click', () => {
+    if (!listReady(waListBtn)) return;
+    window.location.href = 'whatsapp://send?text=' + encodeURIComponent(lastListText);
   });
 
   function escapeHtml(str) {
@@ -1663,29 +1867,55 @@
      1.29%; that typo was 14.78%. So 3% sits at more than double any genuine
      move and still catches a fat finger five times over.
 
-     It only ever warns. A real market move must always be able to go through
-     on the first press, so there is no dialog and nothing to confirm.
+     It asks for a second tap and never blocks: a real market move still goes
+     through, one tap later. The sheet makes the same check itself.
      ─────────────────────────────────────────────────────────────────────── */
   const rateWarn = document.getElementById('rateWarn');
   const JUMP_PCT = 3;
   let currentRate = null;
 
+  let rateArmed = '';          // the exact rate a second tap would confirm
+  let undoTo = null;
+  let undoTimer = null;
+  const undoBtn = document.getElementById('undoBtn');
+
+  // "79,600" and Persian digits are both fine.
+  function rateText() {
+    return rateInput.value
+      .replace(/[۰-۹]/g, d => d.charCodeAt(0) - 0x06F0)
+      .replace(/[٠-٩]/g, d => d.charCodeAt(0) - 0x0660)
+      .replace(/[,٬\s]/g, '');
+  }
+  function disarmRate() {
+    rateArmed = '';
+    sendRateBtn.classList.remove('armed');
+    sendRateBtn.textContent = 'Send';
+  }
+  function armRate(value) {
+    rateArmed = value;
+    sendRateBtn.classList.add('armed');
+    sendRateBtn.textContent = 'Tap again';
+  }
+
+  // Shows the red line when a rate is far from the one in force. Returns true
+  // when it needs a second tap.
   function checkRateJump() {
-    const raw = rateInput.value.trim();
+    const raw = rateText();
     const v = parseFloat(raw);
-    if (!currentRate || !v || isNaN(v)) { rateWarn.classList.remove('show'); return; }
-
-    // Wait for a full-length number. Typing 52450 passes through 5, 52, 524
-    // and 5245 - every one of them 99% below 61,000 - so checking on each
-    // keystroke would flash red while you type any rate at all. Only once the
-    // number is as long as the current rate is it worth comparing.
-    const digits = raw.replace(/[^0-9]/g, '').length;
-    if (digits < String(Math.round(currentRate)).length) {
-      rateWarn.classList.remove('show'); return;
-    }
-
+    if (!currentRate || !v || isNaN(v)) { rateWarn.classList.remove('show'); return false; }
     const diff = (v - currentRate) / currentRate * 100;
-    if (Math.abs(diff) < JUMP_PCT) { rateWarn.classList.remove('show'); return; }
+    const big = Math.abs(diff) >= JUMP_PCT;
+
+    // Show it only for a full-length number. Typing 52450 passes through 5, 52
+    // and 524, all 99% below, and would flash red while typing any rate at all.
+    const digits = raw.replace(/[^0-9]/g, '').length;
+    if (!big || digits < String(Math.round(currentRate)).length) {
+      rateWarn.classList.remove('show'); return big;
+    }
+    showRateWarn(diff);
+    return true;
+  }
+  function showRateWarn(diff) {
     rateWarn.innerHTML =
       '<span class="arrow">' + (diff < 0 ? '\u2193' : '\u2191') + '</span>' +
       '<span>' + Math.abs(diff).toFixed(1) + '% ' + (diff < 0 ? 'below' : 'above') +
@@ -1693,38 +1923,79 @@
     rateWarn.classList.add('show');
   }
 
-  rateInput.addEventListener('input', checkRateJump);
+  rateInput.addEventListener('input', () => {
+    disarmRate();
+    rateStatus.classList.remove('show');       // the last result is old news now
+    checkRateJump();
+  });
 
-  async function sendRate() {
-    const value = rateInput.value.trim();
-    if (!value || isNaN(value)) {
+  function hideUndo() { undoTo = null; clearTimeout(undoTimer); undoBtn.classList.remove('show'); }
+  function offerUndo(previous) {
+    hideUndo();
+    if (!previous) return;
+    undoTo = previous;
+    undoBtn.innerHTML = 'Undo · back to <b>' + Number(previous).toLocaleString('en-US') + '</b>';
+    undoBtn.classList.add('show');
+    undoTimer = setTimeout(hideUndo, 2 * 60 * 1000);
+  }
+
+  let rateBusy = false;
+  async function sendRate(undoValue) {
+    if (rateBusy) return;
+    const undoing = typeof undoValue === 'number';
+    const value = undoing ? String(undoValue) : rateText();
+    if (!value || isNaN(value) || Number(value) <= 0) {
       setStatus(rateStatus, 'Enter a number first', 'err');
       clearStatusLater(rateStatus, 2500);
       return;
     }
-    sendRateBtn.disabled = true;
-    setStatus(rateStatus, 'Sending…', 'pending');
+    const confirmed = undoing || rateArmed === value;
+    if (!confirmed && checkRateJump()) {
+      showRateWarn((parseFloat(value) - currentRate) / currentRate * 100);
+      armRate(value);
+      return;
+    }
+    rateBusy = true;
+    sendRateBtn.disabled = undoBtn.disabled = true;
+    const before = currentRate;
+    setStatus(rateStatus, undoing ? 'Putting it back…' : 'Sending…', 'pending');
     try {
-      const res = await fetch(`${ENDPOINT}?action=rate&value=${encodeURIComponent(value)}`);
-      const data = await res.json();
+      const data = await api(`${ENDPOINT}?action=rate&value=${encodeURIComponent(value)}`
+                             + (confirmed ? '&confirm=1' : ''), { write: true });
       if (data.ok) {
         setStatus(rateStatus, '✓ ' + data.message, 'ok');
+        const previous = data.previous || before;
         currentRate = parseFloat(value);
-        rateInput.value = '';
+        if (undoing) hideUndo();
+        else {
+          rateInput.value = '';
+          offerUndo(previous !== currentRate ? previous : null);
+        }
+        disarmRate();
         rateWarn.classList.remove('show');
         fetchAndShowPriceList();
+      } else if (data.needsConfirm) {
+        // The other phone changed the rate since this one last looked.
+        if (data.current) currentRate = Number(data.current);
+        checkRateJump();
+        armRate(value);
+        setStatus(rateStatus, data.message, 'err');
       } else {
         setStatus(rateStatus, data.message || 'Something went wrong', 'err');
       }
     } catch (err) {
-      setStatus(rateStatus, 'Could not reach the sheet — check connection', 'err');
+      // It may have gone through and only the answer was lost, so look.
+      setStatus(rateStatus, 'No answer. Check the list below before sending again.', 'err');
+      fetchAndShowPriceList(true);
     } finally {
-      sendRateBtn.disabled = false;
-      clearStatusLater(rateStatus, 4000);
+      rateBusy = false;
+      sendRateBtn.disabled = undoBtn.disabled = false;
+      clearStatusLater(rateStatus, 5000);
     }
   }
 
-  sendRateBtn.addEventListener('click', sendRate);
+  sendRateBtn.addEventListener('click', () => sendRate());
+  undoBtn.addEventListener('click', () => { if (undoTo) sendRate(Number(undoTo)); });
   rateInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendRate(); });
 
   // Balance check
@@ -1736,12 +2007,13 @@
   const balanceFigure = document.getElementById('balanceFigure');
   const balanceLabel = document.getElementById('balanceLabel');
 
-  async function checkBalance() {
-    checkBalanceBtn.disabled = true;
-    balanceBtnText.textContent = 'Checking…';
+  async function checkBalance(quiet) {
+    if (quiet !== true) {
+      checkBalanceBtn.disabled = true;
+      balanceBtnText.textContent = 'Checking…';
+    }
     try {
-      const res = await fetch(`${ENDPOINT}?action=balance`);
-      const data = await res.json();
+      const data = await api(`${ENDPOINT}?action=balance`);
       if (data.ok) {
         balanceDisplay.style.display = 'block';
         balanceDisplay.className = 'balance-display ' + (data.oversold ? 'bad' : 'good');
@@ -1761,7 +2033,7 @@
     }
   }
 
-  checkBalanceBtn.addEventListener('click', checkBalance);
+  checkBalanceBtn.addEventListener('click', () => checkBalance());
   checkBalance();   // on open, so the figure is already there — the button stays for re-checking
 
   // ---------- Accounts sidebar ("barrel" balances) ----------
@@ -1822,8 +2094,7 @@
     accountsList.innerHTML = '<div class="empty-note">Loading accounts…</div>';
     try {
       // This list carries customer names, so it needs the key like the sheets do.
-      const res = await fetch(withKey(ACCOUNTS_ENDPOINT));
-      const data = await res.json();
+      const data = await api(ACCOUNTS_ENDPOINT);
       if (data && data.unauthorised) {
         accountsList.innerHTML =
             '<div class="setup-note">This list shows customer names, so it is locked.'
@@ -1960,8 +2231,7 @@
     setStatus(secretStatus, 'Adding…', 'pending');
     try {
       const url = `${SELL_ENTRY_ENDPOINT}?action=addSell&name=${encodeURIComponent(name)}&amount=${encodeURIComponent(amount)}&currency=${encodeURIComponent(currency)}&rate=${encodeURIComponent(rate)}`;
-      const res = await fetch(url);
-      const data = await res.json();
+      const data = await api(url, { write: true });
       if (data.ok) {
         setStatus(secretStatus, '✓ ' + data.message, 'ok');
         secretName.value = '';
@@ -2017,8 +2287,7 @@
     setStatus(secretBuyStatus, 'Adding…', 'pending');
     try {
       const url = `${ACCOUNTS_ENDPOINT}?action=addBuy&name=${encodeURIComponent(name)}&tmn=${encodeURIComponent(tmn)}&rate=${encodeURIComponent(rate)}`;
-      const res = await fetch(url);
-      const data = await res.json();
+      const data = await api(url, { write: true });
       if (data.ok) {
         setStatus(secretBuyStatus, '✓ ' + data.message, 'ok');
         secretBuyName.value = '';
@@ -2076,8 +2345,7 @@
   async function fetchBaseRates() {
     ratesList.innerHTML = '<div class="empty-note">Loading…</div>';
     try {
-      const res = await fetch(`${ENDPOINT}?action=getBaseRates`);
-      const data = await res.json();
+      const data = await api(`${ENDPOINT}?action=getBaseRates`);
       if (data.ok && data.rows) {
         renderRatesList(data.rows);
       } else {
@@ -2121,8 +2389,7 @@
     setStatus(ratesStatus, 'Saving…', 'pending');
     try {
       const url = `${ENDPOINT}?action=saveBaseRates&rows=${encodeURIComponent(JSON.stringify(updates))}`;
-      const res = await fetch(url);
-      const data = await res.json();
+      const data = await api(url, { write: true });
       if (data.ok) {
         setStatus(ratesStatus, '✓ ' + data.message, 'ok');
       } else {
@@ -2194,7 +2461,22 @@
 
   function apFmt(n){ const s = String(n); return s.length > 9 ? Number(n).toFixed(2) : s; }
 
+  /* A rate that moved this much since the last run is almost always a mistake. */
+  const AP_JUMP_PCT = 6;
+  let apJumps = [];
+  let apArmed = false;
+
+  function apDisarm(){
+    apArmed = false;
+    const b = document.getElementById('apConfirm');
+    b.classList.remove('armed');
+    b.textContent = 'Confirm & save';
+  }
+
   function apRender(d){
+    apJumps = [];
+    apDisarm();
+    apActions.style.display = '';          // it stayed hidden after the first answer
     document.getElementById('apDate').textContent     = d.date || '';
     document.getElementById('apSub').textContent      = 'entered ' + d.enteredAt + ' · ' + d.user;
     document.getElementById('apVerified').textContent = d.cellsOk + '/' + d.cellsTotal + ' verified';
@@ -2210,33 +2492,42 @@
       const ch = apLookup(d.changed, code);
       const hl = apLookup(d.held, code);
       if (ch) {
-        const [was, now] = ch;
+        const was = Number(ch[0]), now = Number(ch[1]);
         const diff = +(now - was).toFixed(6);
+        const pct = was ? diff / was * 100 : 0;
+        const jump = Math.abs(pct) >= AP_JUMP_PCT;
+        const pctText = (pct < 0 ? '−' : '+') + Math.abs(pct).toFixed(0) + '%';
+        if (jump) apJumps.push(code + ' ' + pctText);
         let cls = 'flat', txt = '—';
         if (diff > 0) { cls = 'up';   txt = '+' + apFmt(diff); }
         if (diff < 0) { cls = 'down'; txt = '−' + apFmt(Math.abs(diff)); }
+        if (jump) txt = pctText;
         const nums = diff === 0
           ? '<span class="ap-now">' + now + '</span>'
           : '<span class="ap-was">' + was + '</span><span class="ap-arrow">→</span><span class="ap-now">' + now + '</span>';
         list.insertAdjacentHTML('beforeend',
-          '<div class="ap-row"><div class="ap-code">' + code + '</div>' +
+          '<div class="ap-row' + (jump ? ' jump' : '') + '"><div class="ap-code">' + code + '</div>' +
           '<div class="ap-nums">' + nums + '</div>' +
           '<div class="ap-delta ' + cls + '">' + txt + '</div></div>');
       } else if (hl !== undefined) {
         list.insertAdjacentHTML('beforeend',
           '<div class="ap-row held"><div class="ap-code">' + code + '</div>' +
-          '<div class="ap-nums"><span class="ap-now">' + hl + '</span></div>' +
+          '<div class="ap-nums"><span class="ap-now">' + Number(hl) + '</span></div>' +
           '<div class="ap-held-tag">held</div></div>');
       }
     });
 
+    const n = document.getElementById('apNote');
+    n.style.display = heldKeys.length ? 'flex' : 'none';     // it used to stay from the run before
     if (heldKeys.length) {
-      const n = document.getElementById('apNote');
-      n.style.display = 'flex';
       n.innerHTML = '<span style="color:var(--accent)">●</span><span><b>' +
-        heldKeys.join(', ') + ' held.</b> The sheet had <span style="font-family:var(--mono)">----</span>' +
+        escapeHtml(heldKeys.join(', ')) + ' held.</b> The sheet had <span style="font-family:var(--mono)">----</span>' +
         ', so INTAC keeps the previous rate.</span>';
     }
+
+    const jumpBox = document.getElementById('apJump');
+    jumpBox.style.display = apJumps.length ? 'block' : 'none';
+    jumpBox.textContent = 'Big change: ' + apJumps.join(', ') + '. Check it before you confirm.';
 
     // Full grid - every currency, so nothing looks cherry-picked.
     const body = document.getElementById('apGridBody');
@@ -2264,38 +2555,73 @@
   }
 
   const AP_IDLE_TEXT = {
-    NONE:     "Start a run when your base rates are set",
-    DONE:     "Last run saved successfully",
-    REJECTED: "Last run was rejected — INTAC unchanged",
-    FAILED:   "Last run failed — check the Mac"
+    NONE:     ["Nothing waiting", "Start a run when your base rates are set"],
+    DONE:     ["Nothing waiting", "Last run saved successfully"],
+    CLEARED:  ["Nothing waiting", "Last run was rejected. INTAC was not changed"],
+    FAILED:   ["Last run failed", "The reason is in Telegram"],
+    STUCK:    ["Last run never finished", "Check Office PC in the menu, then run it again"],
+    OFFLINE:  ["No connection", "Could not check what is waiting"]
   };
+  const AP_WORK_TEXT = {
+    RUN_REQUESTED: ["Waiting for the office PC…", "it starts within about a minute"],
+    RUNNING:       ["Entering rates in INTAC…", "takes about 4 minutes · you get a message when it is ready"],
+    APPROVED:      ["Saving in INTAC…", "takes about 4 minutes · you get a message when it is done"],
+    REJECTED:      ["Clearing the run…", "INTAC is not changed"]
+  };
+  const AP_STUCK_MIN = 20;             // the sheet lets a new run start after this too
 
   let apTimer = null;
+  let apLast = '';
+
+  function apSay(text, kind){
+    apStatus.className = 'status-line' + (text ? ' show ' + kind : '');
+    apStatus.textContent = text || '';
+  }
+  function apIdleShow(state, note){
+    const t = AP_IDLE_TEXT[state] || AP_IDLE_TEXT.NONE;
+    const title = document.getElementById('apIdleTitle');
+    title.textContent = t[0];
+    title.style.color = (state === 'FAILED' || state === 'STUCK') ? 'var(--bad)' : '';
+    document.getElementById('apIdleSub').textContent = (state === 'FAILED' && note) ? note : t[1];
+    document.getElementById('apDate').textContent = '';
+    apShow('idle');
+  }
 
   async function apLoad(){
     if (AP_DEMO) { apRender(AP_DEMO_PAYLOAD); apShow('pending'); return; }
     try {
-      const res  = await fetch(ENDPOINT + '?action=getApprovalStatus');
-      const data = await res.json();
-      const st = (data && data.status) || 'NONE';
+      const data = await api(ENDPOINT + '?action=getApprovalStatus');
+      let st = (data && data.status) || 'NONE';
+
+      // A run that died leaves its state behind. Do not spin for ever.
+      const since = (st === 'APPROVED' || st === 'REJECTED') ? data.decidedAt : data.startedAt;
+      if (AP_WORK_TEXT[st] && since && (Date.now() - new Date(since).getTime()) / 60000 > AP_STUCK_MIN) st = 'STUCK';
+
+      if (st !== apLast) { apSay(''); apLast = st; }
 
       if (st === 'PENDING') {
-        const r2 = await fetch(ENDPOINT + '?action=getPendingApproval');
-        const d2 = await r2.json();
-        if (d2.ok && d2.pending) { apRender(d2.pending); apShow('pending'); }
-        else apShow('idle');
+        // Already on screen: leave it, so a refresh cannot undo a first tap.
+        if (apPending.style.display === 'none' || !apSection.dataset.for || apSection.dataset.for !== String(data.startedAt || '')) {
+          const d2 = await api(ENDPOINT + '?action=getPendingApproval');
+          if (d2.ok && d2.pending) {
+            apRender(d2.pending);
+            apSection.dataset.for = String(data.startedAt || '');
+            apShow('pending');
+          } else apIdleShow('NONE');
+        }
         apStopWatching();
-      } else if (st === 'RUN_REQUESTED' || st === 'RUNNING') {
+      } else if (AP_WORK_TEXT[st]) {
+        document.getElementById('apWorkTitle').textContent = AP_WORK_TEXT[st][0];
+        document.getElementById('apWorkSub').textContent   = AP_WORK_TEXT[st][1];
         apShow('working');
-        apStartWatching();          // poll until it turns into PENDING
+        apStartWatching();          // until it turns into something else
       } else {
-        document.getElementById('apIdleSub').textContent =
-          AP_IDLE_TEXT[st] || AP_IDLE_TEXT.NONE;
-        document.getElementById('apDate').textContent = '';
-        apShow('idle');
+        apIdleShow(st, data.note);
         apStopWatching();
       }
-    } catch (e) { apShow('idle'); }
+    } catch (e) {
+      if (!apLast) apIdleShow('OFFLINE');      // else keep showing what is known
+    }
   }
 
   // While a run is in flight, check back every 15s so the card appears on its
@@ -2306,52 +2632,43 @@
   async function apRunNow(){
     const btn = document.getElementById('apRunNow');
     btn.disabled = true;
-    apStatus.className = 'status-line show pending';
-    apStatus.innerHTML = '<span class="spinner"></span> Starting…';
+    apSay('Starting…', 'pending');
     try {
-      const res  = await fetch(ENDPOINT + '?action=requestRun');
-      const data = await res.json();
-      if (data.ok) {
-        apStatus.className = 'status-line show ok';
-        apStatus.textContent = '✓ ' + data.message;
-        apShow('working');
-        apStartWatching();
-      } else {
-        apStatus.className = 'status-line show err';
-        apStatus.textContent = data.message || 'Could not start';
-      }
+      const data = await api(ENDPOINT + '?action=requestRun', { write: true });
+      if (data.ok) await apLoad();
+      else apSay(data.message || 'Could not start', 'err');
     } catch (e) {
-      apStatus.className = 'status-line show err';
-      apStatus.textContent = 'Could not reach the sheet — check connection';
+      apSay('No answer. Checking…', 'err');
+      await apLoad();
     } finally {
       btn.disabled = false;
     }
   }
 
   async function apDecide(decision){
-    apActions.style.display = 'none';
-    apStatus.className = 'status-line show pending';
-    apStatus.innerHTML = '<span class="spinner"></span> Sending…';
-    // Demo mode must never look like the real thing — an identical success
-    // message once made a demo tap look like a real approval.
-    if (AP_DEMO) {
-      setTimeout(() => {
-        apStatus.className = 'status-line show err';
-        apStatus.textContent = 'DEMO ONLY — nothing was sent';
-      }, 500);
+    if (decision === 'APPROVED' && apJumps.length && !apArmed) {
+      apArmed = true;
+      const b = document.getElementById('apConfirm');
+      b.classList.add('armed');
+      b.textContent = 'Tap again to save';
       return;
     }
+    apActions.style.display = 'none';
+    // Demo mode must never look like the real thing — an identical success
+    // message once made a demo tap look like a real approval.
+    if (AP_DEMO) { apSay('DEMO ONLY — nothing was sent', 'err'); return; }
+    apSay('Sending…', 'pending');
     try {
-      const res  = await fetch(ENDPOINT + '?action=setApproval&decision=' + decision);
-      const data = await res.json();
-      apStatus.className = 'status-line show ' + (data.ok ? (decision === 'APPROVED' ? 'ok' : 'err') : 'err');
-      apStatus.textContent = data.ok
-        ? (decision === 'APPROVED' ? '✓ Sent — saving in INTAC' : '✕ Rejected — INTAC unchanged')
-        : (data.message || 'Could not send');
-    } catch (e) {
-      apStatus.className = 'status-line show err';
-      apStatus.textContent = 'Could not reach the sheet — check connection';
+      const data = await api(ENDPOINT + '?action=setApproval&decision=' + decision, { write: true });
+      if (data.ok) { await apLoad(); return; }
+      apDisarm();
       apActions.style.display = '';
+      await apLoad();                          // someone else may have answered it
+      apSay(data.message || 'Could not send', 'err');
+    } catch (e) {
+      apDisarm();
+      apActions.style.display = '';
+      apSay('No answer. Check the connection and try again.', 'err');
     }
   }
 
@@ -2378,6 +2695,7 @@
   approvalOverlay.addEventListener('click', closeApproval);
 
   apLoad();   // on load, so the badge lights up without opening anything
+  if (window.location.hash === '#approval') openApproval();      // from an alert
 
   /* Pull the current list as soon as the app opens. Two reasons, and the first
      one matters:
@@ -2391,6 +2709,24 @@
 
      One call on open, not a poller. */
   fetchAndShowPriceList();
+
+  /* ── Coming back to the app ─────────────────────────────────────────────
+     An iPhone keeps the page exactly as it was left, so hours later it still
+     showed the morning's list and balance, ready to be copied to a customer.
+     This reads them again on return. Not a poller: nothing runs while the app
+     is closed or just sitting open. */
+  let refreshedAt = Date.now();
+  function refreshOnReturn() {
+    if (document.visibilityState !== 'visible' || !getKey()) return;
+    if (Date.now() - refreshedAt < 20000) return;
+    refreshedAt = Date.now();
+    fetchMarkets();
+    fetchAndShowPriceList(true);
+    checkBalance(true);
+    apLoad();
+  }
+  document.addEventListener('visibilitychange', refreshOnReturn);
+  window.addEventListener('pageshow', (e) => { if (e.persisted) refreshOnReturn(); });
 
   /* ---------- top-bar menu ---------- */
   (function () {
@@ -2451,59 +2787,22 @@
     const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g,
       c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-    function askForKey(side, problem) {
-      bodyEl.innerHTML =
-          '<div class="setup-note">'
-        +   (problem ? '<b>' + esc(problem) + '</b><br><br>' : '')
-        +   'These sheets show customer names, so they are locked.<br><br>'
-        +   '<input id="sheetKeyInput" type="password" autocomplete="off" placeholder="Enter key" '
-        +     'style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);'
-        +     'background:var(--panel);color:var(--text);font-size:14px;margin-bottom:10px;">'
-        +   '<button id="sheetKeyBtn" style="width:100%;padding:10px;border-radius:10px;'
-        +     'border:1px solid var(--accent);background:var(--accent);color:#000;'
-        +     'font-weight:700;font-size:14px;">Unlock</button>'
-        + '</div>';
-      const input = document.getElementById('sheetKeyInput');
-      const btn   = document.getElementById('sheetKeyBtn');
-      const go = () => {
-        const v = input.value.trim();
-        if (!v) return;
-        setKey(v);
-        load(side);
-      };
-      btn.addEventListener('click', go);
-      input.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
-      input.focus();
-    }
-
     async function load(side) {
       currentSide = side;
       titleEl.textContent = side === 'BUY' ? 'Buy sheet — today' : 'Sell sheet — today';
 
-      const key = getKey();
-      if (!key) { askForKey(side); return; }
-
       bodyEl.innerHTML = '<div class="empty-note">Loading…</div>';
 
       const url = (side === 'BUY' ? ACCOUNTS_ENDPOINT : SELL_ENTRY_ENDPOINT)
-                + '?action=getRows&key=' + encodeURIComponent(key);
+                + '?action=getRows';
 
       try {
-        const res = await fetch(url);
-        const j = await res.json();
-
-        if (j && j.unauthorised) {
-          clearKey();
-          askForKey(side, 'That key was not accepted.');
-          return;
-        }
+        const j = await api(url);
+        if (side !== currentSide) return;       // switched while this was loading
+        if (j && j.unauthorised) return;        // the lock screen is showing
 
         if (!j || !j.ok || !Array.isArray(j.rows)) {
-          bodyEl.innerHTML = '<div class="setup-note">The <b>'
-            + (side === 'BUY' ? 'Kharid' : 'Froosh')
-            + '</b> script still needs redeploying with the new <b>getRows</b> action.'
-            + '<br><br>Apps Script &rarr; paste the updated file &rarr; Deploy &rarr; '
-            + '<b>Manage deployments</b> &rarr; New version.'
+          bodyEl.innerHTML = '<div class="setup-note">Could not read the sheet.'
             + (j && j.message ? '<br><br><span style="opacity:.65">' + esc(j.message) + '</span>' : '')
             + '</div>';
           return;
@@ -2599,6 +2898,125 @@
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeTrade(); });
   })();
 
+  /* ---------- phone alerts ----------
+     Sent by the rates script itself, so they arrive even with the office PC
+     off. iPhones allow them only in the home-screen app, and only after a tap. */
+  (function () {
+    const overlay = document.getElementById('alertsOverlay');
+    const modal   = document.getElementById('alertsModal');
+    const main    = document.getElementById('alertsMain');
+    const off     = document.getElementById('alertsOff');
+    const status  = document.getElementById('alertsStatus');
+    const state   = document.getElementById('alertsState');
+    const can = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+    const FLAG = 'desk-alerts';
+    let on = false;
+
+    const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)))
+      .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const unb64 = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+
+    function paint() {
+      state.textContent = on ? 'On' : 'Off';
+      state.classList.toggle('on', on);
+      main.textContent = on ? 'Send a test' : 'Turn on';
+      off.style.display = on ? '' : 'none';
+    }
+    const say = (t, kind) => setStatus(status, t, kind);
+
+    async function save(sub) {
+      const p = new URLSearchParams({ action: 'pushSave', endpoint: sub.endpoint,
+        p256dh: b64(sub.getKey('p256dh')), auth: b64(sub.getKey('auth')) });
+      const j = await api(ENDPOINT + '?' + p.toString());
+      if (!j.ok) throw new Error(j.message || 'Could not save this phone');
+    }
+    async function subscribe() {
+      const reg = await navigator.serviceWorker.register('sw.js');
+      await navigator.serviceWorker.ready;
+      const k = await api(ENDPOINT + '?action=pushKey');
+      if (!k.ok) throw new Error('Alerts are not set up on the sheet yet');
+      let sub = await reg.pushManager.getSubscription();
+      if (sub && sub.options && sub.options.applicationServerKey &&
+          b64(sub.options.applicationServerKey) !== k.key) { await sub.unsubscribe(); sub = null; }
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64(k.key) });
+      await save(sub);
+      return sub;
+    }
+    async function current() {
+      const reg = await navigator.serviceWorker.getRegistration();
+      return reg ? reg.pushManager.getSubscription() : null;
+    }
+
+    main.addEventListener('click', async () => {
+      if (!can) {
+        say('Open the app from its home-screen icon first. On an iPhone, alerts work only there.', 'err');
+        return;
+      }
+      main.disabled = true;
+      try {
+        if (!on) {
+          const answer = await Notification.requestPermission();
+          if (answer !== 'granted') {
+            say('The phone said no. Turn it on in Settings, Notifications, Gesk.', 'err');
+            return;
+          }
+          say('Turning on…', 'pending');
+          await subscribe();
+          on = true;
+          try { localStorage.setItem(FLAG, '1'); } catch (e) {}
+          paint();
+        }
+        say('Sending a test…', 'pending');
+        const sub = await current();
+        const j = await api(ENDPOINT + '?action=pushTest&endpoint=' + encodeURIComponent(sub.endpoint), { write: true });
+        say(j.ok ? '✓ On. A test is on its way.' : (j.message || 'The test did not go out'), j.ok ? 'ok' : 'err');
+      } catch (e) {
+        say(e && e.message ? e.message : 'Could not turn alerts on', 'err');
+      } finally {
+        main.disabled = false;
+      }
+    });
+
+    off.addEventListener('click', async () => {
+      off.disabled = true;
+      try {
+        const sub = await current();
+        if (sub) {
+          await api(ENDPOINT + '?action=pushRemove&endpoint=' + encodeURIComponent(sub.endpoint));
+          await sub.unsubscribe();
+        }
+        on = false;
+        try { localStorage.removeItem(FLAG); } catch (e) {}
+        paint();
+        say('Alerts are off on this phone', 'ok');
+      } catch (e) { say('No connection. Try again.', 'err'); }
+      finally { off.disabled = false; }
+    });
+
+    function open()  { overlay.classList.add('open'); modal.classList.add('open'); status.classList.remove('show'); }
+    function close() { overlay.classList.remove('open'); modal.classList.remove('open'); }
+    document.getElementById('alertsToggle').addEventListener('click', open);
+    document.getElementById('alertsClose').addEventListener('click', close);
+    overlay.addEventListener('click', close);
+
+    // Tapping an alert while the app is already open.
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', (e) => {
+        if (e.data && e.data.open === 'approval') openApproval();
+      });
+    }
+
+    // The phone may quietly change its alert address, so hand it in again on open.
+    paint();
+    let wanted = false;
+    try { wanted = localStorage.getItem(FLAG) === '1'; } catch (e) {}
+    if (can && wanted && Notification.permission === 'granted' && getKey()) {
+      on = true;
+      paint();
+      subscribe().catch(() => {});
+    }
+  })();
+
   /* ---------- office PC: is it alive, and two emergency controls ----------
      Written for the case where nobody is in the building.
 
@@ -2683,8 +3101,7 @@
     }
 
     function poll() {
-      return fetch(withKey(ENDPOINT + '?action=pcStatus'))
-        .then(function (r) { return r.json(); })
+      return api(ENDPOINT + '?action=pcStatus')
         .then(function (j) {
           if (j.unauthorised) {
             stateEl.textContent = 'This phone is not linked yet';
@@ -2702,8 +3119,7 @@
     function send(cmd, label) {
       msg.style.color = '';
       msg.textContent = 'Sending' + String.fromCharCode(8230);
-      return fetch(withKey(ENDPOINT + '?action=pcCommand&cmd=' + encodeURIComponent(cmd)))
-        .then(function (r) { return r.json(); })
+      return api(ENDPOINT + '?action=pcCommand&cmd=' + encodeURIComponent(cmd), { write: true })
         .then(function (j) {
           msg.style.color = j.ok ? '' : 'var(--danger, #c0392b)';
           msg.textContent = j.message || (j.ok ? label + ' sent' : 'Could not send it');
@@ -2851,8 +3267,7 @@
     }
 
     function poll() {
-      return fetch(withKey(ENDPOINT + '?action=getBalanceRequest'))
-        .then(function (r) { return r.json(); })
+      return api(ENDPOINT + '?action=getBalanceRequest')
         .then(function (j) {
           if (j.unauthorised) { say('This phone is not linked yet.', 'bad'); return; }
           lastSent = j.lastSent || lastSent;
@@ -2900,9 +3315,8 @@
       armed = false;
       btn.disabled = true;
       say('Asking the office PC...');
-      fetch(withKey(ENDPOINT + '?action=requestBalance&currency=' +
-                    encodeURIComponent(want.join(','))))
-        .then(function (r) { return r.json(); })
+      api(ENDPOINT + '?action=requestBalance&currency=' +
+          encodeURIComponent(want.join(',')), { write: true })
         .then(function (j) {
           if (!j.ok) { say(j.message || 'Could not request it', 'bad'); paint(); return; }
           say(j.message || 'Requested');
@@ -2942,8 +3356,7 @@
 
     async function loadBuyAverage() {
       try {
-        const res = await fetch(ACCOUNTS_ENDPOINT + '?action=getTMNRate');
-        const j = await res.json();
+        const j = await api(ACCOUNTS_ENDPOINT + '?action=getTMNRate');
         input.placeholder = (j && j.ok && isFinite(j.rate))
           ? Math.round(j.rate).toLocaleString('en-US')
           : '—';
